@@ -1,0 +1,347 @@
+════════════════════════════════════════════════════════════════════════
+✨ TypeTune - Architecture & Flow Diagram
+════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                        USER EXPERIENCE FLOW                          │
+└─────────────────────────────────────────────────────────────────────┘
+
+    📱 Any Android App (Notes, Chrome, Messages, etc.)
+         │
+         │ User selects text
+         ▼
+    ┌─────────────────────┐
+    │  Long-press text    │
+    │  Selection menu     │
+    └─────────────────────┘
+         │
+         │ Tap "✨ Tune"
+         ▼
+    ┌─────────────────────────────────────┐
+    │  TypeTune Dialog (Floating Window)  │
+    │  ┌───────────────────────────────┐  │
+    │  │  ✨ TypeTune                  │  │
+    │  │  ┌─────────────────────────┐  │  │
+    │  │  │ [Selected Text Here]    │  │  │
+    │  │  │ (Editable)              │  │  │
+    │  │  └─────────────────────────┘  │  │
+    │  │  [Progress Bar (hidden)]      │  │
+    │  │  [Error Display (hidden)]     │  │
+    │  │  [ TUNE & REPLACE ]           │  │
+    │  └───────────────────────────────┘  │
+    └─────────────────────────────────────┘
+         │
+         │ User taps button
+         ▼
+    ┌──────────────────┐
+    │  Processing...   │  ⟵ Progress bar visible
+    └──────────────────┘
+         │
+         │ AI processes text
+         ▼
+    ┌──────────────────────────┐
+    │  Result:                 │
+    │  Polished text returned  │
+    └──────────────────────────┘
+         │
+         ├─── Writeable text? ──→ Replace in original app ✅
+         │
+         └─── Read-only text? ──→ Copy to clipboard 📋
+
+
+════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                        TECHNICAL ARCHITECTURE                        │
+└─────────────────────────────────────────────────────────────────────┘
+
+┌───────────────────────────────────────────────────────────────────┐
+│                       Android System                               │
+│  ┌─────────────────────────────────────────────────────────────┐  │
+│  │  Text Selection Framework                                    │  │
+│  │  (PROCESS_TEXT Intent System)                                │  │
+│  └─────────────────────────────────────────────────────────────┘  │
+└────────────────────────────┬──────────────────────────────────────┘
+                             │
+                             │ Intent with selected text
+                             ▼
+┌───────────────────────────────────────────────────────────────────┐
+│                       TypeTune App                                 │
+│                                                                    │
+│  ┌──────────────────────────────────────────────────────────┐    │
+│  │  AndroidManifest.xml                                      │    │
+│  │  • Intent Filter: PROCESS_TEXT                            │    │
+│  │  • Activity: MainActivity                                 │    │
+│  │  • Label: "✨ Tune"                                       │    │
+│  │  • Theme: Dialog (floating appearance)                    │    │
+│  └──────────────────────────────────────────────────────────┘    │
+│                            │                                       │
+│                            ▼                                       │
+│  ┌──────────────────────────────────────────────────────────┐    │
+│  │  MainActivity.kt                                          │    │
+│  │  ┌────────────────────────────────────────────────────┐  │    │
+│  │  │  onCreate()                                         │  │    │
+│  │  │  • Load UI from activity_main.xml                  │  │    │
+│  │  │  • Get selected text from intent                   │  │    │
+│  │  │  • Initialize views                                │  │    │
+│  │  │  • Setup button listener                           │  │    │
+│  │  └────────────────────────────────────────────────────┘  │    │
+│  │                            │                              │    │
+│  │                            ▼                              │    │
+│  │  ┌────────────────────────────────────────────────────┐  │    │
+│  │  │  processText()                                      │  │    │
+│  │  │  • Validate input (empty check)                    │  │    │
+│  │  │  • Show progress bar                               │  │    │
+│  │  │  • Launch coroutine                                │  │    │
+│  │  │  • Call runQwenRewrite()                           │  │    │
+│  │  │  • Handle result/errors                            │  │    │
+│  │  └────────────────────────────────────────────────────┘  │    │
+│  │                            │                              │    │
+│  │                            ▼                              │    │
+│  │  ┌────────────────────────────────────────────────────┐  │    │
+│  │  │  runQwenRewrite(inputText)                         │  │    │
+│  │  │  • Construct system prompt                         │  │    │
+│  │  │  • Build full prompt with user text                │  │    │
+│  │  │  • Call RunAnywhere.generate()                     │  │    │
+│  │  │  • Return rewritten text                           │  │    │
+│  │  └────────────────────────────────────────────────────┘  │    │
+│  └──────────────────┬───────────────────────────────────────┘    │
+│                     │                                             │
+│                     ▼                                             │
+│  ┌──────────────────────────────────────────────────────────┐    │
+│  │  activity_main.xml (Material Design UI)                  │    │
+│  │  • TextInputEditText (selectedText)                      │    │
+│  │  • ProgressBar (progressBar)                             │    │
+│  │  • TextView (errorDisplay)                               │    │
+│  │  • MaterialButton (tuneButton)                           │    │
+│  └────────────────────────��─────────────────────────────────┘    │
+└────────────────────────────┬──────────────────────────────────────┘
+                             │
+                             ▼
+┌───────────────────────────────────────────────────────────────────┐
+│                    RunAnywhere SDK                                 │
+│  ┌─────────────────────────────────────────────────────────────┐  │
+│  │  MyApplication.kt (SDK Initialization)                      │  │
+│  │  • Initialize RunAnywhere SDK                               │  │
+│  │  • Register LlamaCppServiceProvider                         │  │
+│  │  • Register Qwen 2.5 0.5B model                            │  │
+│  │  • Scan for downloaded models                              │  │
+│  └─────────────────────────────────────────────────────────────┘  │
+│                            │                                       │
+│                            ▼                                       │
+│  ┌─────────────────────────────────────────────────────────────┐  │
+│  │  RunAnywhere.generate(prompt)                               │  │
+│  │  • Load model into memory                                   │  │
+│  │  • Process prompt through AI model                          │  │
+│  │  • Return generated text                                    │  │
+│  └─────────────────────────────────────────────────────────────┘  │
+└────────────────────────────┬──────────────────────────────────────┘
+                             │
+                             ▼
+┌───────────────────────────────────────────────────────────────────┐
+│                    AI Model (On-Device)                            │
+│  ┌─────────────────────────────────────────────────────────────┐  │
+│  │  Qwen 2.5 0.5B Instruct Q6_K (374 MB)                       │  │
+│  │  • LlamaCpp Engine                                          │  │
+│  │  • GGUF Format                                              │  │
+│  │  • ARM64 Optimized (7 variants)                             │  │
+│  │  • 100% On-Device Inference                                 │  │
+│  └─────────────────────────────────────────────────────────────┘  │
+└───────────────────────────────────────────────────────────────────┘
+
+
+════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                        DATA FLOW DIAGRAM                             │
+└─────────────────────────────────────────────────────────────────────┘
+
+Input Text
+    │
+    ▼
+┌────────────────────────────────────────┐
+│  "hey whats up lets meet tmrw"         │ (User's casual text)
+└────────────────────────────────────────┘
+    │
+    │ Intent.EXTRA_PROCESS_TEXT
+    ▼
+┌────────────────────────────────────────┐
+│  MainActivity receives text            │
+└────────────────────────────────────────┘
+    │
+    │ User taps "TUNE & REPLACE"
+    ▼
+┌────────────────────────────────────────┐
+│  Validation: Text not empty ✓          │
+└────────────────────────────────────────┘
+    │
+    │ lifecycleScope.launch
+    ▼
+┌────────────────────────────────────────┐
+│  runQwenRewrite() on IO thread         │
+└────────────────────────────────────────┘
+    │
+    │ Construct prompt
+    ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  System Prompt:                                                  │
+│  "You are a professional text polisher. Rewrite the user's      │
+│   input to be clear, professional, and grammatically correct.   │
+│   Maintain the original meaning. Output ONLY the rewritten      │
+│   text, with no preambles or explanations."                     │
+│                                                                  │
+│  User's text: hey whats up lets meet tmrw                       │
+│                                                                  │
+│  Rewritten text:                                                │
+└──────────────────────────────────────────────────────────────��──┘
+    │
+    │ RunAnywhere.generate()
+    ▼
+┌────────────────────────────────────────┐
+│  AI Model processes prompt             │
+│  (2-10 seconds)                        │
+└────────────────────────────────────────┘
+    │
+    │ Returns rewritten text
+    ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  "Hello! How are you? Let's meet tomorrow."                     │
+└─────────────────────────────────────────────────────────────────┘
+    │
+    │ Check read-only status
+    ▼
+┌─────────────────────────────┐    ┌──────────────────────────────┐
+│  Writeable Text?            │    │  Read-Only Text?             │
+│  • setResult(RESULT_OK)     │    │  • Copy to clipboard         │
+│  • putExtra(EXTRA_PROCESS..)│    │  • Show Toast notification   │
+│  • finish()                 │    │  • finish()                  │
+└─────────────────────────────┘    └──────────────────────────────┘
+    │                                    │
+    ▼                                    ▼
+Replace text in                     User pastes from
+original app ✅                     clipboard 📋
+
+
+════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                    ERROR HANDLING FLOW                               │
+└─────────────────────────────────────────────────────────────────────┘
+
+User taps button
+    │
+    ▼
+┌─────────────────────────────────┐
+│  Check: Text empty?             │
+│  ├─ YES → Show Toast            │
+│  │        "Enter text to tune"  │
+│  │        Return ❌             │
+│  └─ NO → Continue ✓             │
+└─────────────────────────────────┘
+    │
+    ▼
+┌─────────────────────────────────┐
+│  try {                          │
+│    runQwenRewrite()             │
+│  } catch (e: Exception)         │
+└─────────────────────────────────┘
+    │
+    ├─── Success ──→ Process result ✅
+    │
+    └─── Error ────→ ┌─────────────────────────────────┐
+                     │  • Hide progress bar            │
+                     │  • Show error in errorDisplay   │
+                     │  • Enable button                │
+                     │  • Log exception                │
+                     └─────────────────────────────────┘
+
+
+════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                    FILE STRUCTURE                                    │
+└─────────────────────────────────────────────────────────────────────┘
+
+Hackss/
+├── app/
+│   ├── src/
+│   │   └── main/
+│   │       ├── AndroidManifest.xml          ⭐ PROCESS_TEXT intent
+│   │       ├── java/com/runanywhere/startup_hackathon20/
+│   │       │   ├── MainActivity.kt          ⭐ Main logic
+│   │       │   ├── MyApplication.kt         SDK init
+│   │       │   ├── ChatViewModel.kt         (existing)
+│   │       │   └── ...
+│   │       └── res/
+│   │           ├── layout/
+│   │           │   └── activity_main.xml    ⭐ Material UI
+│   │           └── values/
+│   │               └── strings.xml          ⭐ App name
+│   ├── build.gradle.kts                     ⭐ Dependencies
+│   └── build/
+│       └── outputs/
+│           └── apk/
+│               └── debug/
+│                   └── app-debug.apk        📱 Generated APK
+├── TYPETUNE_IMPLEMENTATION.md               📚 Full docs
+├── QUICK_START_GUIDE.md                     📚 Setup guide
+├── HACKATHON_CHECKLIST.md                   📚 Time-sensitive
+├── IMPLEMENTATION_COMPLETE.txt              📚 Summary
+└── ARCHITECTURE_DIAGRAM.txt                 📚 This file
+
+⭐ = Modified/Created for TypeTune
+📱 = Generated output
+📚 = Documentation
+
+
+════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                    KEY COMPONENTS MATRIX                             │
+└─────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────┬──────────────────┬─────────────────────────┐
+│ Component           │ Status           │ Purpose                 │
+├─────────────────────┼──────────────────┼─────────────────────────┤
+│ AndroidManifest.xml │ ✅ IMPLEMENTED   │ PROCESS_TEXT intent     │
+│ activity_main.xml   │ ✅ IMPLEMENTED   │ Material Design UI      │
+│ MainActivity.kt     │ ✅ IMPLEMENTED   │ Full app logic          │
+│ runQwenRewrite()    │ ✅ IMPLEMENTED   │ AI text processing      │
+│ MyApplication.kt    │ ✅ PRE-EXISTING  │ SDK initialization      │
+│ build.gradle.kts    │ ✅ UPDATED       │ Dependencies            │
+│ strings.xml         │ ✅ UPDATED       │ App branding            │
+│ app-debug.apk       │ ✅ GENERATED     │ Installable APK         │
+└─────────────────────┴──────────────────┴─────────────────────────┘
+
+
+════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                    SYSTEM INTEGRATION                                │
+└─────────────────────────────────────────────────────────────────────┘
+
+Android OS
+    │
+    ├─── Text Selection Framework
+    │       │
+    │       └─── PROCESS_TEXT Intent ──→ TypeTune Activity
+    │
+    ├─── Intent Result System
+    │       │
+    │       └─── RESULT_OK + Text ──→ Original App
+    │
+    ├─── Clipboard Manager
+    │       │
+    │       └─── setPrimaryClip() ──→ System Clipboard
+    │
+    └─── Toast Notifications
+            │
+            └─── User Feedback ──→ Screen Display
+
+
+════════════════════════════════════════════════════════════════════════
+
+                    🏆 IMPLEMENTATION COMPLETE 🏆
+                           Ready for Demo!
+
+════════════════════════════════════════════════════════════════════════

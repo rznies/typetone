@@ -1,288 +1,136 @@
 package com.runanywhere.startup_hackathon20
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Context.CLIPBOARD_SERVICE
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.runanywhere.startup_hackathon20.ui.theme.Startup_hackathon20Theme
+import android.view.View
+import android.widget.Button
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.textfield.TextInputEditText
+import com.runanywhere.sdk.public.RunAnywhere
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var selectedTextInput: TextInputEditText
+    private lateinit var progressBar: ProgressBar
+    private lateinit var tuneButton: Button
+    private lateinit var errorDisplay: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            Startup_hackathon20Theme {
-                ChatScreen()
+        setContentView(R.layout.activity_main)
+
+        // Initialize views
+        selectedTextInput = findViewById(R.id.selectedText)
+        progressBar = findViewById(R.id.progressBar)
+        tuneButton = findViewById(R.id.tuneButton)
+        errorDisplay = findViewById(R.id.errorDisplay)
+
+        // Get the selected text from the intent
+        val selectedText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString() ?: ""
+        selectedTextInput.setText(selectedText)
+
+        // Set up button click listener
+        tuneButton.setOnClickListener {
+            processText()
+        }
+    }
+
+    private fun processText() {
+        val inputText = selectedTextInput.text?.toString() ?: ""
+
+        // Check for empty input
+        if (inputText.trim().isEmpty()) {
+            Toast.makeText(this, "Please enter some text to tune", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // Show progress, hide error, disable button
+        progressBar.visibility = View.VISIBLE
+        errorDisplay.visibility = View.GONE
+        tuneButton.isEnabled = false
+
+        // Launch coroutine for AI processing
+        lifecycleScope.launch {
+            try {
+                // Call AI rewrite function
+                val rewrittenText = runQwenRewrite(inputText)
+
+                // Hide progress
+                progressBar.visibility = View.GONE
+                tuneButton.isEnabled = true
+
+                // Check if the text is read-only or writeable
+                val isReadOnly = intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false)
+
+                if (isReadOnly) {
+                    // Copy to clipboard
+                    copyToClipboard(rewrittenText)
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Tuned text copied to clipboard!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    finish()
+                } else {
+                    // Return the rewritten text to replace the original
+                    val resultIntent = Intent().apply {
+                        putExtra(Intent.EXTRA_PROCESS_TEXT, rewrittenText)
+                    }
+                    setResult(Activity.RESULT_OK, resultIntent)
+                    finish()
+                }
+
+            } catch (e: Exception) {
+                // Hide progress, show error
+                progressBar.visibility = View.GONE
+                tuneButton.isEnabled = true
+                errorDisplay.visibility = View.VISIBLE
+                errorDisplay.text =
+                    "Error: ${e.message ?: "Failed to process text. Make sure a model is loaded."}"
+
+                // Log error
+                e.printStackTrace()
             }
         }
     }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
-    val messages by viewModel.messages.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val availableModels by viewModel.availableModels.collectAsState()
-    val downloadProgress by viewModel.downloadProgress.collectAsState()
-    val currentModelId by viewModel.currentModelId.collectAsState()
-    val statusMessage by viewModel.statusMessage.collectAsState()
+    /**
+     * AI function that uses the RunAnywhere SDK with Qwen to rewrite text
+     */
+    private suspend fun runQwenRewrite(inputText: String): String = withContext(Dispatchers.IO) {
+        val systemPrompt =
+            """You are a professional text polisher. Rewrite the user's input to be clear, professional, and grammatically correct. Maintain the original meaning. Output ONLY the rewritten text, with no preambles or explanations."""
 
-    var inputText by remember { mutableStateOf("") }
-    var showModelSelector by remember { mutableStateOf(false) }
+        val fullPrompt = """$systemPrompt
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("AI Chat") },
-                actions = {
-                    TextButton(onClick = { showModelSelector = !showModelSelector }) {
-                        Text("Models")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            // Status bar
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                tonalElevation = 2.dp
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = statusMessage,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    downloadProgress?.let { progress ->
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        )
-                    }
-                }
-            }
+User's text: $inputText
 
-            // Model selector (collapsible)
-            if (showModelSelector) {
-                ModelSelector(
-                    models = availableModels,
-                    currentModelId = currentModelId,
-                    onDownload = { modelId -> viewModel.downloadModel(modelId) },
-                    onLoad = { modelId -> viewModel.loadModel(modelId) },
-                    onRefresh = { viewModel.refreshModels() }
-                )
-            }
+Rewritten text:"""
 
-            // Messages List
-            val listState = rememberLazyListState()
+        // Use RunAnywhere SDK to generate the rewritten text
+        val rewrittenText = RunAnywhere.generate(fullPrompt)
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(messages) { message ->
-                    MessageBubble(message)
-                }
-            }
-
-            // Auto-scroll to bottom when new messages arrive
-            LaunchedEffect(messages.size) {
-                if (messages.isNotEmpty()) {
-                    listState.animateScrollToItem(messages.size - 1)
-                }
-            }
-
-            // Input Field
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Type a message...") },
-                    enabled = !isLoading && currentModelId != null
-                )
-
-                Button(
-                    onClick = {
-                        if (inputText.isNotBlank()) {
-                            viewModel.sendMessage(inputText)
-                            inputText = ""
-                        }
-                    },
-                    enabled = !isLoading && inputText.isNotBlank() && currentModelId != null
-                ) {
-                    Text("Send")
-                }
-            }
-        }
+        return@withContext rewrittenText.trim()
     }
-}
 
-@Composable
-fun MessageBubble(message: ChatMessage) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (message.isUser)
-                MaterialTheme.colorScheme.primaryContainer
-            else
-                MaterialTheme.colorScheme.secondaryContainer
-        )
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = if (message.isUser) "You" else "AI",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-    }
-}
-
-@Composable
-fun ModelSelector(
-    models: List<com.runanywhere.sdk.models.ModelInfo>,
-    currentModelId: String?,
-    onDownload: (String) -> Unit,
-    onLoad: (String) -> Unit,
-    onRefresh: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Available Models",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                TextButton(onClick = onRefresh) {
-                    Text("Refresh")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (models.isEmpty()) {
-                Text(
-                    text = "No models available. Initializing...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 300.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(models) { model ->
-                        ModelItem(
-                            model = model,
-                            isLoaded = model.id == currentModelId,
-                            onDownload = { onDownload(model.id) },
-                            onLoad = { onLoad(model.id) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ModelItem(
-    model: com.runanywhere.sdk.models.ModelInfo,
-    isLoaded: Boolean,
-    onDownload: () -> Unit,
-    onLoad: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isLoaded)
-                MaterialTheme.colorScheme.tertiaryContainer
-            else
-                MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = model.name,
-                style = MaterialTheme.typography.titleSmall
-            )
-
-            if (isLoaded) {
-                Text(
-                    text = "✓ Currently Loaded",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = onDownload,
-                        modifier = Modifier.weight(1f),
-                        enabled = !model.isDownloaded
-                    ) {
-                        Text(if (model.isDownloaded) "Downloaded" else "Download")
-                    }
-
-                    Button(
-                        onClick = onLoad,
-                        modifier = Modifier.weight(1f),
-                        enabled = model.isDownloaded
-                    ) {
-                        Text("Load")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun DefaultPreview() {
-    Startup_hackathon20Theme {
-        ChatScreen()
+    /**
+     * Copy text to clipboard
+     */
+    private fun copyToClipboard(text: String) {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("Tuned Text", text)
+        clipboard.setPrimaryClip(clip)
     }
 }

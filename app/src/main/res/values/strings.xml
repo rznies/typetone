@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">startup_hackathon2.0</string>
+    <string name="app_name">TypeTune</string>
+    <string name="tune_label">✨ Tune</string>
 </resources>
